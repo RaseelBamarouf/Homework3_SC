@@ -1,215 +1,99 @@
-import java.io.File;
-import java.io.BufferedReader;
-import java.io.FileReader;
-import java.io.FileWriter;
-import java.util.List;
-import java.util.ArrayList;
-import java.util.Collections;
+import java.io.*;
+import java.util.*;
 
 public class LibraryBookTracker {
-public static void main(String[] args) {
-int recordsCount = 0;
-int errorCount = 0;
-int searchResults = 0;
-int booksAdded = 0;
+    private static List<Book> inventory = Collections.synchronizedList(new ArrayList<>());
+    private static int recordsCount = 0;
+    private static int errorCount = 0;
+    private static int searchResults = 0;
+    private static int booksAdded = 0;public static void main(String[] args) {
+        if (args.length < 2) {
+            System.out.println("ERROR: YOU MUST ENTER THE FILE NAME AND THE OPERATION");
+            return;
+        }
 
-        try {
+    String fileName = args[0];
+    String operation = args[1];
 
-            if (args.length < 2) {
-                throw new InsufficientArgumentsException("ERROR: YOU MUST ENTER THE FILE NAME AND THE OPERATION");
-            }
-
-            String fileName = args[0];
-            if (!fileName.endsWith(".txt")) {
-                throw new InvalidFileNameException("ERROR: THE FILE MUST END WITH .txt");
-            }
-
-            File catalog = new File(args[0]);
-            if (!catalog.exists()) {
-                catalog.createNewFile();
-            }
-
-            List<Book> inventory = new ArrayList<>();
-
-            //  READ CATALOG 
-            try (BufferedReader reader = new BufferedReader(new FileReader(catalog))) {
-                String line = reader.readLine();
-
-                while (line != null) {
-
-                    try {
-                        String[] parts = line.split(":");
-
-                        if (parts.length != 4) {
-                            throw new MalformedBookEntryException("MISSING FIELDS");
-                        }
-
-                        String title = parts[0].trim();
-                        if (title.isEmpty()) throw new MalformedBookEntryException("TITLE IS EMPTY");
-
-                        String author = parts[1].trim();
-                        if (author.isEmpty()) throw new MalformedBookEntryException("AUTHOR IS EMPTY");
-
-                        String isbn = parts[2].trim();
-                        if (isbn.length() != 13) throw new InvalidISBNException("ISBN MUST BE 13 DIGITS");
-
-                        for (int i = 0; i < isbn.length(); i++) {
-                            if (!Character.isDigit(isbn.charAt(i))) {
-                                throw new InvalidISBNException("ISBN MUST CONTAIN ONLY DIGITS");
+        // Thread 1: FileReader 
+        Thread fileThread = new Thread(new Runnable() {
+            @Override
+            public void run() {
+            try (BufferedReader reader = new BufferedReader(new FileReader(fileName))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+            try {
+                 String[] parts = line.split(":");
+                 if (parts.length == 4) {
+                 inventory.add(new Book(parts[0].trim(), parts[1].trim(), 
+                     parts[2].trim(), Integer.parseInt(parts[3].trim())));
+                                recordsCount++;
+                            } else {
+                                errorCount++;
                             }
+                        } catch (Exception e) {
+                            errorCount++;
                         }
-
-                        int copies;
-                        try {
-                            copies = Integer.parseInt(parts[3].trim());
-                        } catch (NumberFormatException e) {
-                            throw new MalformedBookEntryException("COPIES IS NOT A NUMBER");
-                        }
-
-                        if (copies <= 0) throw new MalformedBookEntryException("COPIES MUST BE POSITIVE");
-
-                        inventory.add(new Book(title, author, isbn, copies));
-                        recordsCount++;
-
-                    } catch (BookCatalogException e) {
-                        errorCount++;
-                        logError(catalog, line, e.getMessage());
                     }
-
-                    line = reader.readLine();
+                } catch (IOException e) {
+                    System.out.println("Error reading file: " + e.getMessage());
                 }
             }
+        });
 
-            String op = args[1];
-
-            boolean isIsbn = op.length() == 13 && allDigits(op);
-            boolean isRecord = op.contains(":") && op.split(":").length == 4;
-
-            //  ADD BOOK 
-            if (isRecord) {
-
-                try {
-                    String[] newParts = op.split(":");
-
-                    String newTitle = newParts[0].trim();
-                    if (newTitle.isEmpty()) throw new MalformedBookEntryException("TITLE IS EMPTY");
-
-                    String newAuthor = newParts[1].trim();
-                    if (newAuthor.isEmpty()) throw new MalformedBookEntryException("AUTHOR IS EMPTY");
-
-                    String newIsbn = newParts[2].trim();
-                    if (newIsbn.length() != 13) throw new InvalidISBNException("ISBN MUST BE 13 DIGITS");
-
-                    for (int i = 0; i < newIsbn.length(); i++) {
-                        if (!Character.isDigit(newIsbn.charAt(i))) {
-                            throw new InvalidISBNException("ISBN MUST CONTAIN ONLY DIGITS");
-                        }
-                    }
-
-                    int newCopies;
-                    try {
-                        newCopies = Integer.parseInt(newParts[3].trim());
-                    } catch (NumberFormatException e) {
-                        throw new MalformedBookEntryException("COPIES IS NOT A NUMBER");
-                    }
-
-                    if (newCopies <= 0) throw new MalformedBookEntryException("COPIES MUST BE POSITIVE");
-
-                    Book newBook = new Book(newTitle, newAuthor, newIsbn, newCopies);
-                    inventory.add(newBook);
-                    booksAdded++;
-
-                    Collections.sort(inventory, (a, b) -> a.getTitle().compareToIgnoreCase(b.getTitle()));
-
-                    FileWriter fw = new FileWriter(catalog, false);
-                    for (Book b : inventory) {
-                        fw.write(b.fileFormat() + "\n");
-                    }
-                    fw.close();
-
-                    newBook.printHeader();
-                    newBook.printFormet();
-
-                } catch (BookCatalogException e) {
-                    errorCount++;
-                    logError(catalog, op, e.getMessage());
-                    System.out.println(e.getMessage());
-                }
-            }
-
-            else if (isIsbn) {
-
-                int matches = 0;
-
-                for (Book b : inventory) {
-                    if (b.getIsbn().equals(op)) {
-                        matches++;
-                    }
-                }
-
-                if (matches > 1) {
-                    throw new DuplicateISBNException("DUPLICATE ISBN FOUND");
-                }
-
-                if (matches == 0) {
-                    System.out.println("Book not found");
-                } else {
-
-                    inventory.get(0).printHeader();
-
-                    for (Book b : inventory) {
-                        if (b.getIsbn().equals(op)) {
-                            b.printFormet();
-                            searchResults++;
-                        }
-                    }
-                }
-            }
-
-            else {
-
+        // Thread 2: Operation Analyzer
+        Thread opThread = new Thread(new Runnable() {
+            @Override
+            public void run() {
                 boolean found = false;
-
+                
+              
                 for (Book b : inventory) {
-                    if (b.getTitle().toLowerCase().contains(op.toLowerCase())) {
-                        if (!found) b.printHeader();
-                        b.printFormet();
+                    if (b.getTitle().toLowerCase().contains(operation.toLowerCase()) || 
+                        b.getIsbn().equals(operation)) {
+                        if (!found) { // Header for search results
+                            System.out.println("\nSearch Results:");
+                            System.out.println("Title                | Author          | ISBN          | Copies");
+                            System.out.println("----------------------------------------------------------------");
+                        }
+                        System.out.println(b.toString());
                         searchResults++;
                         found = true;
                     }
                 }
-
-                if (!found) {
-                    System.out.println("Book not found");
+                
+                if (!found && operation.contains(":")) {
+                    try {
+                        String[] parts = operation.split(":");
+                        if (parts.length == 4) {
+                            
+                            try (FileWriter writer = new FileWriter(fileName, true)) {
+                                writer.write("\n" + operation);
+                                booksAdded++;
+                                System.out.println("\nSuccessfully added: " + parts[0]);
+                            }
+                        }
+                    } catch (IOException e) {
+                        System.out.println("Error writing to file: " + e.getMessage());
+                    }
                 }
             }
+        });
 
-        } catch (Exception e) {
-            System.out.println(e.getMessage());
+      try {
+            fileThread.start();
+            fileThread.join(); // WAIT - Thread 1 finishes completely
+
+            opThread.start();
+            opThread.join(); // WAIT - Thread 2 finishes
+        } catch (InterruptedException e) {
+            System.out.println("Thread execution interrupted: " + e.getMessage());
         }
 
-        finally {
-            System.out.println("Records read: " + recordsCount);
-            System.out.println("Errors: " + errorCount);
-            System.out.println("Search results: " + searchResults);
-            System.out.println("Books added: " + booksAdded);
-            System.out.println("Thank you for using the Library Book Tracker.");
-        }
-    }
-
-    private static boolean allDigits(String s) {
-        for (int i = 0; i < s.length(); i++) {
-            if (!Character.isDigit(s.charAt(i))) return false;
-        }
-        return true;
-    }
-
-    private static void logError(File catalog, String badText, String message) {
-        try {
-            File logFile = new File(catalog.getParent(), "errors.log");
-            FileWriter fw = new FileWriter(logFile, true);
-            fw.write(java.time.LocalDateTime.now() + " | " + badText + " | " + message + "\n");
-            fw.close();
-        } catch (Exception e) {}
+        System.out.println("\nRecords read: " + recordsCount);
+        System.out.println("Errors: " + errorCount);
+        System.out.println("Search results: " + searchResults);
+        System.out.println("Books added: " + booksAdded);
+        System.out.println("Thank you for using the Library Book Tracker.");
     }
 }
